@@ -1,6 +1,6 @@
 name: Publish to PyPI
 
-# Trusted publishing: register this workflow (`publish.yml`) and the `pypi`
+# Trusted publishing: register this workflow (`release.yml`) and the `pypi`
 # environment on PyPI for project `lutaml`, owner `lutaml`, repository
 # `lutaml-py`. No long-lived PyPI token is stored in the repository.
 on:
