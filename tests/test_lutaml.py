@@ -8,10 +8,7 @@ import lutaml
 import lutaml_rs
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "tests"
-    / "fixtures"
-    / "ruby_portable_interop.json"
+    Path(__file__).resolve().parent / "fixtures" / "ruby_portable_interop.json"
 )
 FIXTURE = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 BUNDLE = FIXTURE["bundle"]

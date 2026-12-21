@@ -17,6 +17,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Build extension and run tests
         run: python3 run_tests.py
+      - name: Run grammar-feature tests
+        run: python3 run_tests.py --features grammar

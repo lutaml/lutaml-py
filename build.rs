@@ -9,7 +9,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env::var_os("CARGO_FEATURE_EXTENSION_MODULE").is_some() {
         pyo3_build_config::add_extension_module_link_args();
     }
-    let fixture = "fixtures/ruby_portable_interop.json";
+    let fixture = "tests/fixtures/ruby_portable_interop.json";
     println!("cargo:rerun-if-changed={fixture}");
     let fixture: serde_json::Value = serde_json::from_slice(&fs::read(fixture)?)?;
     // Keep the validated snapshot so the checksum comes from the source bundle.

@@ -1,4 +1,4 @@
-# lutaml-rs Python bindings
+# lutaml Python bindings
 
 `lutaml` packages the `lutaml-rs` crate as a Python extension module
 (`lutaml._lutaml_native`) through `pyo3` and `maturin`. The wheel targets
@@ -6,7 +6,7 @@ ABI3 Python 3.9+ (`abi3-py39`).
 
 ## Surface
 
-The compiled fixture binding mirrors `ext/ruby`:
+The compiled fixture binding mirrors the Ruby binding:
 
 - `validate_bundle()` returns the compiled bundle identity as a dict with
   `id`, `version`, and `checksum` (and takes no runtime input).
