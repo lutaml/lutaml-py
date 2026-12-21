@@ -1,8 +1,8 @@
 /target/
 /dist/
-*.pyc
-__pycache__/
-.pytest_cache/
-python/lutaml/_lutaml_native*.so
-python/lutaml/_lutaml_native*.pyd
-*.egg-info/
+/.pytest_cache/
+/tests/__pycache__/
+/python/**/__pycache__/
+/python/**/*.so
+/python/**/*.dylib
+/python/**/*.pyd
