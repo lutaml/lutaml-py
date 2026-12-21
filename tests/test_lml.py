@@ -6,9 +6,7 @@ import pytest
 import lutaml
 import lutaml_rs
 
-LML_FIXTURES = (
-    Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "lml"
-)
+LML_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "lml"
 
 SHOP = r'''lml "1.0"
 

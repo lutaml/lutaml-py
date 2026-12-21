@@ -5,11 +5,7 @@ import lutaml
 
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "tests"
-    / "fixtures"
-    / "registry"
-    / "decisions.json"
+    Path(__file__).resolve().parent / "fixtures" / "registry" / "decisions.json"
 )
 FIXTURE = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 

@@ -12,9 +12,7 @@ import pytest
 
 import lutaml
 
-GRAMMAR_FIXTURE = (
-    Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "grammar"
-)
+GRAMMAR_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "grammar"
 
 pytestmark = pytest.mark.skipif(
     "grammar" not in lutaml.capabilities(),

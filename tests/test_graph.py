@@ -7,11 +7,7 @@ import lutaml
 import lutaml_rs
 
 FIXTURE_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "tests"
-    / "fixtures"
-    / "graph"
-    / "binding_sequence.json"
+    Path(__file__).resolve().parent / "fixtures" / "graph" / "binding_sequence.json"
 )
 FIXTURE = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 SCHEMA = FIXTURE["schema"]
