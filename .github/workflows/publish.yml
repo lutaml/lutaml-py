@@ -1,0 +1,86 @@
+name: Publish to PyPI
+
+# Trusted publishing: register this workflow (`publish.yml`) and the `pypi`
+# environment on PyPI for project `lutaml`, owner `lutaml`, repository
+# `lutaml-py`. No long-lived PyPI token is stored in the repository.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Exact version to publish (must match pyproject.toml)"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: auto
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: auto
+          - os: macos-15
+            target: aarch64-apple-darwin
+            manylinux: off
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            manylinux: off
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            manylinux: off
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Stamp the requested version
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          path = pathlib.Path("pyproject.toml")
+          text = path.read_text()
+          version = "${{ github.event.inputs.version }}"
+          text, count = re.subn(r'^version = ".*"$', f'version = "{version}"', text, count=1, flags=re.M)
+          assert count == 1, "version line not found"
+          path.write_text(text)
+          PY
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          args: --release --locked --out dist --interpreter python3
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.target }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    environment: pypi
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: dist
+      - name: Verify wheels
+        run: |
+          ls -la dist
+          test "$(ls dist/*.whl | wc -l)" -eq 5
+          test -z "$(ls dist/*.whl | xargs -n1 basename | sort | uniq -d)"
+      - uses: pypa/gh-action-pypi-publish@release/v1
