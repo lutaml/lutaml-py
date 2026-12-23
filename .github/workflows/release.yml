@@ -15,6 +15,21 @@ permissions:
   id-token: write
 
 jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: python3 -m pip install pytest pyyaml
+      - name: Build extension and run tests
+        run: python3 run_tests.py
+      - name: Run grammar-feature tests
+        run: python3 run_tests.py --features grammar
+
   build:
     name: Build ${{ matrix.dist }} wheel
     runs-on: ${{ matrix.os }}
@@ -77,7 +92,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-22.04
     environment: pypi
     steps:
