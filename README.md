@@ -92,14 +92,12 @@ interpreter extension suffix, runs pytest with `PYTHONPATH=python`, then removes
 the copied binary. Generated binaries belong under `target/` or `dist/` and are
 ignored.
 
-## Remaining gaps
+## Scope
 
-This branch has no plan executor (`src/plan/`, `src/executor/`), LML document
-graph pipeline, or grammar-lens runtime, so `lutaml.load`/`compile` and
-dynamic `from_xml`/`to_yaml`/`to_lml` model methods from Card 04 are not
-available yet. The extension module and `lutaml` package are additive: plan
-execution (hydration/emission over the compiled plan wire) can be exposed as
-new functions or classes without changing these names or signatures.
+The extension module and `lutaml` package are additive over `lutaml-rs`: new
+plan or codec entry points are added alongside existing names without changing
+these names or signatures, and capability-gated surfaces (`grammar`, `canon`)
+report through `capabilities()`. Known gaps are noted in the sections below.
 
 ## Grammar lenses and constrained generation (optional `grammar` feature)
 
@@ -187,5 +185,5 @@ key-value `value_map` rules remain unimplemented in the shared Rust runtime.
 - [lutaml-ts](https://github.com/lutaml/lutaml-ts) — TypeScript/Node package.
 - [lutaml.org](https://www.lutaml.org) — project website and guides.
 
-Python wheels target ABI3 Python 3.9+ and are published for the semalume-style
-platform matrix via the release workflow.
+Python wheels target ABI3 Python 3.9+ and are published for the platform matrix
+in `.github/workflows/release.yml`.
