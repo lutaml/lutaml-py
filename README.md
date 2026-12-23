@@ -177,3 +177,15 @@ The executable codec surface covers classes, inheritance, data types, enums,
 namespaces, XML and key-value mappings, defaults, collections and scalar
 validation. Keyed `map_key`/`map_value` key-value mappings and non-XML
 key-value `value_map` rules remain unimplemented in the shared Rust runtime.
+
+## Ecosystem and compatibility
+
+- [lutaml-rs](https://github.com/lutaml/lutaml-rs) — Rust engine powering the
+  Python extension and its parity inventory.
+- [lutaml](https://github.com/lutaml/lutaml) — Ruby runtime and the LutaML
+  modelling guides (`docs/runtime-matrix.adoc` tracks cross-runtime support).
+- [lutaml-ts](https://github.com/lutaml/lutaml-ts) — TypeScript/Node package.
+- [lutaml.org](https://www.lutaml.org) — project website and guides.
+
+Python wheels target ABI3 Python 3.9+ and are published for the semalume-style
+platform matrix via the release workflow.
