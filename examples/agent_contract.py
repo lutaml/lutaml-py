@@ -23,13 +23,14 @@ def main() -> None:
     print("JSON Schema dialect:", schema["$schema"])
     print(json.dumps(schema, indent=2))
 
-    identity = lutaml.json_schema_identity(LML, root="Person")
-    print("Schema identity:", {k: v for k, v in identity.items() if k != "schema"})
+    print("Schema digest:", lutaml.schema_digest(json.dumps(schema)))
 
     for name, helper in (
         ("MCP tool schema", lutaml.mcp_tool_schema),
         ("ODCS contract", lutaml.odcs_contract),
-        ("Validation receipt", lutaml.verify_receipt),
+        ("Contract identity", lutaml.contract_identity),
+        ("Detached signature", lutaml.sign_bundle),
+        ("Validation receipt", lutaml.validation_receipt),
     ):
         try:
             helper(LML)

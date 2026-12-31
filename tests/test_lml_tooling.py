@@ -138,18 +138,12 @@ def test_schema_root_errors_match_ruby_messages():
     )
 
 
-def test_schema_identity_binds_schema_and_model_digests():
-    identity = lutaml.json_schema_identity(lutaml.compile(CONCEPT))
-    assert identity["profile"] == "json-schema-2020-12"
-    assert identity["dialect"] == lutaml.JSON_SCHEMA_DIALECT
-    assert identity["generator_version"] == lutaml.__version__
-    assert identity["schema_sha256"] == lutaml.schema_digest(identity["schema"])
-    assert identity["schema_sha256"] == lutaml.jcs_canonical_sha256(
-        identity["schema"]
-    )
-    assert identity["model_sha256"] == lutaml.lml_canonical_sha256(
-        lutaml.compile(CONCEPT).to_lml()
-    )
+def test_schema_digest_hashes_schema_text():
+    schema = lutaml.json_schema(CONCEPT)
+    digest = lutaml.schema_digest(schema)
+    assert digest == lutaml.jcs_canonical_sha256(schema)
+    assert len(digest) == 64
+    assert lutaml.lml_canonical_sha256(lutaml.compile(CONCEPT).to_lml()) != digest
 
 
 def test_document_transfers_and_canonical_formatter_round_trip():

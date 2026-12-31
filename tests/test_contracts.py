@@ -31,10 +31,14 @@ def test_agent_contract_boundaries_are_explicit():
     assert boundaries == {
         "mcp-tool-schema": lutaml.MCP_TOOL_SCHEMA_CLAUSE,
         "odcs-v3.2": lutaml.ODCS_CONTRACT_CLAUSE,
+        "contract-identity": lutaml.CONTRACT_IDENTITY_CLAUSE,
+        "detached-signature": lutaml.DETACHED_SIGNATURE_CLAUSE,
         "validation-receipt": lutaml.VALIDATION_RECEIPT_CLAUSE,
     }
     assert boundaries["mcp-tool-schema"] == "agent/mcp_tool_schema_unsupported"
     assert boundaries["odcs-v3.2"] == "agent/odcs_contract_unsupported"
+    assert boundaries["contract-identity"] == "agent/contract_identity_unsupported"
+    assert boundaries["detached-signature"] == "agent/detached_signature_unsupported"
     assert boundaries["validation-receipt"] == "agent/validation_receipt_unsupported"
 
     capabilities = lutaml.agent_contract_capabilities()
@@ -42,13 +46,19 @@ def test_agent_contract_boundaries_are_explicit():
     assert by_id["json-schema-2020-12"]["status"] == "supported"
     assert by_id["json-schema-2020-12"]["clause"] is None
     assert by_id["yaml-schema"]["status"] == "supported"
-    for refused_id in ("mcp-tool-schema", "odcs-v3.2", "validation-receipt"):
+    for refused_id in (
+        "mcp-tool-schema",
+        "odcs-v3.2",
+        "contract-identity",
+        "detached-signature",
+        "validation-receipt",
+    ):
         assert by_id[refused_id]["status"] == "refused"
         assert by_id[refused_id]["clause"] == boundaries[refused_id]
         assert by_id[refused_id]["detail"]
 
 
-def test_mcp_odcs_and_receipt_helpers_refuse_by_name():
+def test_contract_helpers_refuse_by_name():
     with pytest.raises(lutaml.UnsupportedFeatureError) as mcp:
         lutaml.mcp_tool_schema(CONCEPT)
     assert mcp.value.feature == "mcp-tool-schema"
@@ -60,10 +70,23 @@ def test_mcp_odcs_and_receipt_helpers_refuse_by_name():
     assert odcs.value.feature == "odcs-v3.2"
     assert odcs.value.clause == lutaml.ODCS_CONTRACT_CLAUSE
 
-    with pytest.raises(lutaml.UnsupportedFeatureError) as receipt:
-        lutaml.verify_receipt({"model": "x"})
-    assert receipt.value.feature == "validation-receipt"
-    assert receipt.value.clause == lutaml.VALIDATION_RECEIPT_CLAUSE
+    for helper in (lutaml.contract_identity, lutaml.verify_contract_identity):
+        with pytest.raises(lutaml.UnsupportedFeatureError) as identity:
+            helper(CONCEPT)
+        assert identity.value.feature == "contract-identity"
+        assert identity.value.clause == lutaml.CONTRACT_IDENTITY_CLAUSE
+
+    for helper in (lutaml.sign_bundle, lutaml.verify_signature):
+        with pytest.raises(lutaml.UnsupportedFeatureError) as signature:
+            helper(b"bundle")
+        assert signature.value.feature == "detached-signature"
+        assert signature.value.clause == lutaml.DETACHED_SIGNATURE_CLAUSE
+
+    for helper in (lutaml.validation_receipt, lutaml.verify_receipt):
+        with pytest.raises(lutaml.UnsupportedFeatureError) as receipt:
+            helper({"model": "x"})
+        assert receipt.value.feature == "validation-receipt"
+        assert receipt.value.clause == lutaml.VALIDATION_RECEIPT_CLAUSE
 
 
 def test_json_schema_export_helpers_accept_source_text_and_models():
@@ -83,20 +106,30 @@ def test_json_schema_export_helpers_accept_source_text_and_models():
         lutaml.json_schema(42)
 
 
-def test_json_schema_identity_is_deterministic():
-    first = lutaml.json_schema_identity(CONCEPT)
-    second = lutaml.json_schema_identity(CONCEPT)
-    assert first == second
-    assert first["profile"] == "json-schema-2020-12"
-    assert first["dialect"] == "https://json-schema.org/draft/2020-12/schema"
-    assert first["generator_version"] == lutaml.__version__
-    assert (
-        first["schema_sha256"]
-        == hashlib.sha256(
-            lutaml.jcs_canonical_json(first["schema"]).encode("utf-8")
-        ).hexdigest()
-    )
-    assert len(first["model_sha256"]) == 64
+def test_schema_digest_is_a_content_digest_not_an_identity():
+    schema = lutaml.json_schema(CONCEPT)
+    digest = lutaml.schema_digest(schema)
+    assert digest == hashlib.sha256(
+        lutaml.jcs_canonical_json(schema).encode("utf-8")
+    ).hexdigest()
+    assert digest == lutaml.jcs_canonical_sha256(schema)
+    assert not hasattr(lutaml, "json_schema_identity")
+
+    reasons = lutaml.agent_contract_refusal_reasons()
+    assert reasons == list(lutaml.AGENT_CONTRACT_REFUSAL_REASONS)
+    assert reasons == [
+        "union_type",
+        "external_ref",
+        "map_type",
+        "untyped_object",
+        "nested_array",
+        "composition",
+        "unsupported_dialect",
+        "mixed_enum",
+        "nested_choice_schema",
+        "recursive_schema",
+        "lambda_default",
+    ]
 
 
 def test_jcs_and_ruby_canonical_json_helpers():
@@ -174,13 +207,21 @@ def test_contract_surface_is_reexported():
         "yaml_schema",
         "schema_value",
         "schema_digest",
-        "json_schema_identity",
         "mcp_tool_schema",
         "odcs_contract",
+        "contract_identity",
+        "verify_contract_identity",
+        "sign_bundle",
+        "verify_signature",
+        "validation_receipt",
         "verify_receipt",
         "agent_contract_capabilities",
         "agent_contract_boundaries",
+        "agent_contract_refusal_reasons",
         "AGENT_CONTRACT_BOUNDARIES",
+        "AGENT_CONTRACT_REFUSAL_REASONS",
+        "CONTRACT_IDENTITY_CLAUSE",
+        "DETACHED_SIGNATURE_CLAUSE",
         "JSON_SCHEMA_DIALECT",
         "verify_bundle",
         "bundle_checksum",

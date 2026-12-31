@@ -14,7 +14,7 @@ name instead of approximating.
 | Rust generators | `model_names`, `generate_models`, `generate_json_codecs` | `lutaml_rs::generator`, `lutaml_rs::codecs` | `tests/test_lutaml.py` |
 | LML model runtime | `compile`, `load`, `LmlCompiledModel`, `LmlModel` codecs | `LmlRuntime`, `ModelCodec` | `tests/test_lml.py` |
 | LML document tooling | `to_lml`, `to_json`/`to_yaml`/`to_xml`, `lml_*` helpers, `include_manifest`, `verify_include_manifest`, `hydrate`, `instances`, `security_bounds`, `validate_bounds` | `lutaml_rs::lml::{formatter,transfer,runtime,bounds}` | `tests/test_lml_tooling.py` |
-| JSON/YAML Schema export | `to_json_schema`, `to_yaml_schema`, `schema_value`, `json_schema`, `yaml_schema`, `schema_digest`, `json_schema_identity` | `lutaml_rs::lml::schema` | `tests/test_lml_tooling.py`, `tests/test_contracts.py` |
+| JSON/YAML Schema export | `to_json_schema`, `to_yaml_schema`, `schema_value`, `json_schema`, `yaml_schema`, `schema_digest` | `lutaml_rs::lml::schema` | `tests/test_lml_tooling.py`, `tests/test_contracts.py` |
 | Live models | `LiveModel` with spans, `apply`, direct attribute/path edits, `validate` | `lutaml_rs::lml::live::LiveModel` | `tests/test_lml_tooling.py` |
 | Execution graph | `Graph`, `NodeView`, `execute_json`, direct operations, `delta_put`/`delta_put_json` | `lutaml_rs::graph::InstanceGraph` | `tests/test_graph.py`, `tests/test_graph_delta.py` |
 | Serialization hooks | `PortableDeclaration.serialization_hooks`, `all_hooks`, `custom_serialization` | `lutaml_rs::portable::bindings` | `tests/test_portable_declaration.py` |
@@ -34,7 +34,17 @@ implementation in `lutaml-rs` 0.1.8 refuse explicitly:
 |---|---|---|
 | MCP tool schemas | `mcp_tool_schema()` | `agent/mcp_tool_schema_unsupported` |
 | ODCS v3.2 contracts | `odcs_contract()` | `agent/odcs_contract_unsupported` |
-| Validation receipts | `verify_receipt()` | `agent/validation_receipt_unsupported` |
+| Contract identities | `contract_identity()`, `verify_contract_identity()` | `agent/contract_identity_unsupported` |
+| Detached signatures | `sign_bundle()`, `verify_signature()` | `agent/detached_signature_unsupported` |
+| Validation receipts | `validation_receipt()`, `verify_receipt()` | `agent/validation_receipt_unsupported` |
+
+The shared contract layer is Ruby-only; Python does not mint or verify
+contract identities, and `schema_digest()` is only a JCS SHA-256 content digest
+of schema text. `agent_contract_refusal_reasons()` lists the shared contract
+layer's unsupported-construct reason codes (`union_type`, `external_ref`,
+`map_type`, `untyped_object`, `nested_array`, `composition`,
+`unsupported_dialect`, `mixed_enum`, `nested_choice_schema`,
+`recursive_schema`, `lambda_default`).
 
 Refusals forwarded from the shared capability matrices include:
 

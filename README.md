@@ -316,19 +316,23 @@ source-offset spans.
 
 - `lutaml.json_schema(source, root=None, ...)`, `lutaml.yaml_schema(...)` and
   `lutaml.schema_value(...)` export schema contracts from a compiled model,
-  LML source text or path. `lutaml.schema_digest(schema)` hashes a schema with
-  JCS, and `lutaml.json_schema_identity(...)` returns the schema with
-  `profile`, `dialect`, `schema_sha256`, `model_sha256` and
-  `generator_version`.
-- `lutaml.mcp_tool_schema(...)`, `lutaml.odcs_contract(...)` and
-  `lutaml.verify_receipt(...)` refuse by name with stable clauses
-  (`agent/mcp_tool_schema_unsupported`, `agent/odcs_contract_unsupported`,
-  `agent/validation_receipt_unsupported`) because `lutaml-rs` 0.1.8 has no
-  MCP tool-schema, ODCS v3.2 or validation-receipt implementation. No partial
-  contract is emitted.
-- `lutaml.agent_contract_capabilities()` and
-  `lutaml.agent_contract_boundaries()` list the supported and refused
-  agent-contract surfaces.
+  LML source text or path. `lutaml.schema_digest(schema)` returns the JCS
+  SHA-256 of the schema text as a content digest; it is not a shared contract
+  identity and the schema output carries no `x-lutaml-contract` annotation.
+- The shared contract layer (contract identities, MCP tool schemas, ODCS v3.2
+  contracts, detached signatures, and validation receipts) is Ruby-only and
+  has no implementation in `lutaml-rs` 0.1.8. Python neither mints nor
+  verifies identities, and the helpers `mcp_tool_schema`, `odcs_contract`,
+  `contract_identity`, `verify_contract_identity`, `sign_bundle`,
+  `verify_signature`, `validation_receipt` and `verify_receipt` refuse by
+  name with stable clauses (`agent/mcp_tool_schema_unsupported`,
+  `agent/odcs_contract_unsupported`, `agent/contract_identity_unsupported`,
+  `agent/detached_signature_unsupported`,
+  `agent/validation_receipt_unsupported`). No partial contract is emitted.
+- `lutaml.agent_contract_capabilities()`, `lutaml.agent_contract_boundaries()`
+  and `lutaml.agent_contract_refusal_reasons()` list the supported and refused
+  agent-contract surfaces and the shared contract layer's unsupported-construct
+  reason codes.
 
 ## Typing, packaging, and examples
 
@@ -342,10 +346,12 @@ installed).
 
 ## Known boundaries
 
-- MCP tool schemas, ODCS v3.2 contracts, and validation-receipt formats are not
-  implemented in `lutaml-rs` 0.1.8; the Python helpers refuse with the named
-  clauses above. Canonical bundle verification is available through
-  `verify_bundle` and `bundle_checksum`.
+- MCP tool schemas, ODCS v3.2 contracts, contract identities, detached
+  signature envelopes, and validation receipts are not implemented in
+  `lutaml-rs` 0.1.8; the Python helpers refuse with the named clauses above
+  and do not claim contract-identity parity with the Ruby contract layer.
+  Canonical bundle verification is available through `verify_bundle` and
+  `bundle_checksum`.
 - XML and TOML portable codec generators (`PortableDeclaration::
   generate_xml_codecs` / `generate_toml_codecs`) are gated on `lutaml-rs`
   features not enabled by this binding; `generate_models` and

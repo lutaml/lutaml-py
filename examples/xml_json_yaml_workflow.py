@@ -79,8 +79,7 @@ def main() -> None:
     schema = json.loads(lutaml.json_schema(model, root="Catalog", pretty=True))
     print("JSON Schema $ref:", schema["$ref"], "definitions:", sorted(schema["$defs"]))
 
-    identity = lutaml.json_schema_identity(model, root="Catalog")
-    print("Schema digest:", identity["schema_sha256"])
+    print("Schema digest:", lutaml.schema_digest(json.dumps(schema)))
 
 
 if __name__ == "__main__":
