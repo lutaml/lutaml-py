@@ -34,6 +34,8 @@ implementation in `lutaml-rs` 0.1.8 refuse explicitly:
 |---|---|---|
 | MCP tool schemas | `mcp_tool_schema()` | `agent/mcp_tool_schema_unsupported` |
 | ODCS v3.2 contracts | `odcs_contract()` | `agent/odcs_contract_unsupported` |
+| OpenAPI 3.1 contracts | `openapi_contract()` | `agent/openapi_unsupported` |
+| AsyncAPI contracts | `asyncapi_contract()` | `agent/asyncapi_unsupported` |
 | Contract identities | `contract_identity()`, `verify_contract_identity()` | `agent/contract_identity_unsupported` |
 | Detached signatures | `sign_bundle()`, `verify_signature()` | `agent/detached_signature_unsupported` |
 | Validation receipts | `validation_receipt()`, `verify_receipt()` | `agent/validation_receipt_unsupported` |
@@ -44,7 +46,9 @@ of schema text. `agent_contract_refusal_reasons()` lists the shared contract
 layer's unsupported-construct reason codes (`union_type`, `external_ref`,
 `map_type`, `untyped_object`, `nested_array`, `composition`,
 `unsupported_dialect`, `mixed_enum`, `nested_choice_schema`,
-`recursive_schema`, `lambda_default`).
+`recursive_schema`, `lambda_default`). LinkML and Ruby-side Pydantic
+import/export bridges are likewise Ruby-only with no `lutaml-rs` API to bind;
+the Python Pydantic recipe builds models locally from LML metadata.
 
 Refusals forwarded from the shared capability matrices include:
 

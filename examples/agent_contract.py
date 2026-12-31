@@ -28,6 +28,8 @@ def main() -> None:
     for name, helper in (
         ("MCP tool schema", lutaml.mcp_tool_schema),
         ("ODCS contract", lutaml.odcs_contract),
+        ("OpenAPI 3.1 contract", lutaml.openapi_contract),
+        ("AsyncAPI contract", lutaml.asyncapi_contract),
         ("Contract identity", lutaml.contract_identity),
         ("Detached signature", lutaml.sign_bundle),
         ("Validation receipt", lutaml.validation_receipt),

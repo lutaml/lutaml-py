@@ -31,12 +31,16 @@ def test_agent_contract_boundaries_are_explicit():
     assert boundaries == {
         "mcp-tool-schema": lutaml.MCP_TOOL_SCHEMA_CLAUSE,
         "odcs-v3.2": lutaml.ODCS_CONTRACT_CLAUSE,
+        "openapi-3.1": lutaml.OPENAPI_CONTRACT_CLAUSE,
+        "asyncapi": lutaml.ASYNCAPI_CONTRACT_CLAUSE,
         "contract-identity": lutaml.CONTRACT_IDENTITY_CLAUSE,
         "detached-signature": lutaml.DETACHED_SIGNATURE_CLAUSE,
         "validation-receipt": lutaml.VALIDATION_RECEIPT_CLAUSE,
     }
     assert boundaries["mcp-tool-schema"] == "agent/mcp_tool_schema_unsupported"
     assert boundaries["odcs-v3.2"] == "agent/odcs_contract_unsupported"
+    assert boundaries["openapi-3.1"] == "agent/openapi_unsupported"
+    assert boundaries["asyncapi"] == "agent/asyncapi_unsupported"
     assert boundaries["contract-identity"] == "agent/contract_identity_unsupported"
     assert boundaries["detached-signature"] == "agent/detached_signature_unsupported"
     assert boundaries["validation-receipt"] == "agent/validation_receipt_unsupported"
@@ -49,6 +53,8 @@ def test_agent_contract_boundaries_are_explicit():
     for refused_id in (
         "mcp-tool-schema",
         "odcs-v3.2",
+        "openapi-3.1",
+        "asyncapi",
         "contract-identity",
         "detached-signature",
         "validation-receipt",
@@ -69,6 +75,16 @@ def test_contract_helpers_refuse_by_name():
         lutaml.odcs_contract(CONCEPT)
     assert odcs.value.feature == "odcs-v3.2"
     assert odcs.value.clause == lutaml.ODCS_CONTRACT_CLAUSE
+
+    with pytest.raises(lutaml.UnsupportedFeatureError) as openapi:
+        lutaml.openapi_contract(CONCEPT)
+    assert openapi.value.feature == "openapi-3.1"
+    assert openapi.value.clause == lutaml.OPENAPI_CONTRACT_CLAUSE
+
+    with pytest.raises(lutaml.UnsupportedFeatureError) as asyncapi:
+        lutaml.asyncapi_contract(CONCEPT)
+    assert asyncapi.value.feature == "asyncapi"
+    assert asyncapi.value.clause == lutaml.ASYNCAPI_CONTRACT_CLAUSE
 
     for helper in (lutaml.contract_identity, lutaml.verify_contract_identity):
         with pytest.raises(lutaml.UnsupportedFeatureError) as identity:
@@ -209,6 +225,8 @@ def test_contract_surface_is_reexported():
         "schema_digest",
         "mcp_tool_schema",
         "odcs_contract",
+        "openapi_contract",
+        "asyncapi_contract",
         "contract_identity",
         "verify_contract_identity",
         "sign_bundle",
@@ -220,8 +238,10 @@ def test_contract_surface_is_reexported():
         "agent_contract_refusal_reasons",
         "AGENT_CONTRACT_BOUNDARIES",
         "AGENT_CONTRACT_REFUSAL_REASONS",
+        "ASYNCAPI_CONTRACT_CLAUSE",
         "CONTRACT_IDENTITY_CLAUSE",
         "DETACHED_SIGNATURE_CLAUSE",
+        "OPENAPI_CONTRACT_CLAUSE",
         "JSON_SCHEMA_DIALECT",
         "verify_bundle",
         "bundle_checksum",

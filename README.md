@@ -324,9 +324,11 @@ source-offset spans.
   has no implementation in `lutaml-rs` 0.1.8. Python neither mints nor
   verifies identities, and the helpers `mcp_tool_schema`, `odcs_contract`,
   `contract_identity`, `verify_contract_identity`, `sign_bundle`,
-  `verify_signature`, `validation_receipt` and `verify_receipt` refuse by
-  name with stable clauses (`agent/mcp_tool_schema_unsupported`,
-  `agent/odcs_contract_unsupported`, `agent/contract_identity_unsupported`,
+  `verify_signature`, `validation_receipt`, `verify_receipt`,
+  `openapi_contract` and `asyncapi_contract` refuse by name with stable
+  clauses (`agent/mcp_tool_schema_unsupported`,
+  `agent/odcs_contract_unsupported`, `agent/openapi_unsupported`,
+  `agent/asyncapi_unsupported`, `agent/contract_identity_unsupported`,
   `agent/detached_signature_unsupported`,
   `agent/validation_receipt_unsupported`). No partial contract is emitted.
 - `lutaml.agent_contract_capabilities()`, `lutaml.agent_contract_boundaries()`
@@ -346,12 +348,16 @@ installed).
 
 ## Known boundaries
 
-- MCP tool schemas, ODCS v3.2 contracts, contract identities, detached
-  signature envelopes, and validation receipts are not implemented in
+- MCP tool schemas, ODCS v3.2, OpenAPI 3.1, AsyncAPI, contract identities,
+  detached signature envelopes, and validation receipts are not implemented in
   `lutaml-rs` 0.1.8; the Python helpers refuse with the named clauses above
   and do not claim contract-identity parity with the Ruby contract layer.
   Canonical bundle verification is available through `verify_bundle` and
   `bundle_checksum`.
+- LinkML and Ruby-side Pydantic import/export bridges (`Lutaml::Lml::LinkMl` /
+  `Lutaml::Lml::Pydantic`) are Ruby-only with no `lutaml-rs` API to bind;
+  `examples/pydantic_interop.py` builds Pydantic models locally from compiled
+  LML metadata instead.
 - XML and TOML portable codec generators (`PortableDeclaration::
   generate_xml_codecs` / `generate_toml_codecs`) are gated on `lutaml-rs`
   features not enabled by this binding; `generate_models` and

@@ -20,16 +20,20 @@ __all__ = [
     "CONTRACT_IDENTITY_CLAUSE",
     "DETACHED_SIGNATURE_CLAUSE",
     "JSON_SCHEMA_DIALECT",
+    "ASYNCAPI_CONTRACT_CLAUSE",
     "MCP_TOOL_SCHEMA_CLAUSE",
     "ODCS_CONTRACT_CLAUSE",
+    "OPENAPI_CONTRACT_CLAUSE",
     "VALIDATION_RECEIPT_CLAUSE",
     "agent_contract_boundaries",
     "agent_contract_capabilities",
     "agent_contract_refusal_reasons",
+    "asyncapi_contract",
     "contract_identity",
     "json_schema",
     "mcp_tool_schema",
     "odcs_contract",
+    "openapi_contract",
     "schema_digest",
     "schema_value",
     "sign_bundle",
@@ -44,6 +48,8 @@ JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 
 MCP_TOOL_SCHEMA_CLAUSE = "agent/mcp_tool_schema_unsupported"
 ODCS_CONTRACT_CLAUSE = "agent/odcs_contract_unsupported"
+OPENAPI_CONTRACT_CLAUSE = "agent/openapi_unsupported"
+ASYNCAPI_CONTRACT_CLAUSE = "agent/asyncapi_unsupported"
 CONTRACT_IDENTITY_CLAUSE = "agent/contract_identity_unsupported"
 DETACHED_SIGNATURE_CLAUSE = "agent/detached_signature_unsupported"
 VALIDATION_RECEIPT_CLAUSE = "agent/validation_receipt_unsupported"
@@ -99,6 +105,23 @@ AGENT_CONTRACT_BOUNDARIES: Dict[str, Dict[str, Any]] = {
         "detail": (
             "ODCS v3.2 contract fragments are not implemented by lutaml-rs "
             "0.1.8; Python refuses rather than emitting a partial contract."
+        ),
+    },
+    "openapi-3.1": {
+        "status": "refused",
+        "clause": OPENAPI_CONTRACT_CLAUSE,
+        "detail": (
+            "OpenAPI 3.1 contract export is not implemented by lutaml-rs "
+            "0.1.8; Python refuses rather than emitting a partial OpenAPI "
+            "document."
+        ),
+    },
+    "asyncapi": {
+        "status": "refused",
+        "clause": ASYNCAPI_CONTRACT_CLAUSE,
+        "detail": (
+            "AsyncAPI contract export is not implemented by lutaml-rs 0.1.8; "
+            "Python refuses rather than emitting a partial AsyncAPI document."
         ),
     },
     "contract-identity": {
@@ -223,6 +246,16 @@ def mcp_tool_schema(*_args: Any, **_kwargs: Any) -> Any:
 def odcs_contract(*_args: Any, **_kwargs: Any) -> Any:
     """Refuse ODCS v3.2 contract export by name (not in lutaml-rs 0.1.8)."""
     return _refuse_contract_surface("odcs-v3.2")
+
+
+def openapi_contract(*_args: Any, **_kwargs: Any) -> Any:
+    """Refuse OpenAPI 3.1 contract export by name (not in lutaml-rs 0.1.8)."""
+    return _refuse_contract_surface("openapi-3.1")
+
+
+def asyncapi_contract(*_args: Any, **_kwargs: Any) -> Any:
+    """Refuse AsyncAPI contract export by name (not in lutaml-rs 0.1.8)."""
+    return _refuse_contract_surface("asyncapi")
 
 
 def contract_identity(*_args: Any, **_kwargs: Any) -> Any:

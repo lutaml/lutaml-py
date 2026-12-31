@@ -39,6 +39,8 @@ def test_agent_contract_example():
     output = run_example("agent_contract.py")
     assert "agent/mcp_tool_schema_unsupported" in output
     assert "agent/odcs_contract_unsupported" in output
+    assert "agent/openapi_unsupported" in output
+    assert "agent/asyncapi_unsupported" in output
     assert "agent/contract_identity_unsupported" in output
     assert "agent/detached_signature_unsupported" in output
     assert "agent/validation_receipt_unsupported" in output
