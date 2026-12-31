@@ -176,6 +176,187 @@ namespaces, XML and key-value mappings, defaults, collections and scalar
 validation. Keyed `map_key`/`map_value` key-value mappings and non-XML
 key-value `value_map` rules remain unimplemented in the shared Rust runtime.
 
+## LML runtime tooling: schemas, transfers, includes, bounds, and instances
+
+`LmlCompiledModel` (returned by `lutaml.compile` and `lutaml.load`) exposes the
+full native LML document runtime in addition to the executable codecs:
+
+- `model.to_lml()` renders the canonical LML form; `model.to_json()`,
+  `model.to_yaml()`, `model.to_xml(prefix=None)` and
+  `model.to_format(format)` emit the document transfers. The module-level
+  helpers `lutaml.lml_canonical`, `lutaml.lml_to_json`, `lutaml.lml_from_json`,
+  `lutaml.lml_to_yaml`, `lutaml.lml_from_yaml`, `lutaml.lml_to_xml`,
+  `lutaml.lml_from_xml` and `lutaml.lml_canonical_sha256` operate on LML text
+  directly.
+- `model.to_json_schema(root=None, id=None, title=None, description=None,
+  pretty=False)`, `model.to_yaml_schema(...)` and `model.schema_value(...)`
+  generate JSON Schema (draft 2020-12) and YAML Schema output matching the Ruby
+  generator, including root inference, `values { ... }` anonymous enums, and
+  `$defs` recursion. Unsupported schema constructs refuse by clause
+  (`schema/unsupported_enum_from_table`, `schema/unsupported_default_value`).
+- `model.include_manifest()` returns the deterministic per-file
+  `[{"path", "sha256"}]` manifest in depth-first read order and
+  `model.verify_include_manifest()` re-reads and verifies every file.
+- `model.hydrate(name)`, `model.instances()` and `model.instance_names()`
+  expose hydrated document instances with their typed attribute views.
+- `lutaml.lml_bounds()` returns the default grammar security bounds;
+  `lutaml.compile(text, bounds={...})` applies them at parse time and
+  `model.validate_bounds(bounds)` validates a loaded document graph.
+  Exceeded bounds raise `LmlParseError` with `kind="security"`, the
+  `security/LML-S0n` code, and a span. `model.grammar_bounds(name)` reports the
+  effective bounds of a named grammar declaration.
+
+## Live models
+
+`lutaml.LiveModel.from_lml(source)` mirrors `lutaml_rs::lml::live::LiveModel`:
+a graph-backed live instance model with incremental source updates and
+source-offset spans.
+
+- `live.source()`, `live.put()`/`live.to_lml()` read the incrementally
+  maintained and canonical LML text.
+- `live.instances()`, `live.instance_info(node)`, `live.root`,
+  `live.node_ids()`, `live.node_for_path(path)`, and the span accessors
+  `node_span(node)`, `value_span(node, attr)`, `statement_span(node, attr)`
+  and `attribute_name_span(node, attr)` (each returning `{start_offset,
+  end_offset, start_line, start_column, end_line, end_column}`) expose live
+  state and positions.
+- Mutations go through `live.apply(operation)` (the same `{"op": ...}` wire
+  map as `Graph.apply`) or the convenience methods `set_attribute`,
+  `remove_attribute`, `clear_attribute`, `get_attribute`, `set_path`,
+  `get_path`, `remove_path` and `clear_path`.
+- `live.validate()` returns diagnostic maps (`code`, `severity`, `message`,
+  `span`, `path`, `remedy`). Failed or unsupported operations raise
+  `LiveModelError` carrying the same fields plus `unsupported_shape`; shapes
+  outside attribute/collection-entry edits refuse with
+  `live/unsupported_shape` and leave the model, graph and source unchanged.
+- `live.graph_snapshot()` / `live.graph_snapshot_json()` emit the live graph
+  snapshot.
+
+## Capability matrices, named refusals, and structured errors
+
+- `lutaml.capability_matrix()` returns the model/format/execution capability
+  matrices; `lutaml.capability_lookup(query)`, `lutaml.refusal_clause(query)`,
+  `lutaml.refusal_for(query)` and `lutaml.capability_clauses()` expose the
+  entries and the stable named refusal catalogue.
+- `lutaml.check_feature(feature)`, `lutaml.require_format(name)` and
+  `lutaml.plan_format(name)` return the entry or raise
+  `UnsupportedFeatureError` (a `LutamlError`/`ValueError` subclass) with
+  `feature`, `clause` and `detail` attributes. Refused surfaces include model
+  evolution (`model.evolution`), runtime registers
+  (`model.runtime-register`), Liquid, custom methods, value maps, and
+  unsupported formats (`format.rdf`, `format.unsupported`, ...).
+- `lutaml.supported_formats()` and `lutaml.is_plan_format(name)` describe the
+  compiled plan formats (`xml`, `json`, `yaml`, `toml`, `hash`).
+- `lutaml.edit_refusal_clauses()`, `lutaml.edit_unsupported_surfaces()` and
+  `lutaml.edit_unsupported_clause(surface)` expose the editing/path/delta
+  refusal clauses (`edit.delta_*`, `edit.residue_move_unsupported`,
+  `edit.path_filter_unsupported`, `edit.path_patch_wire_unsupported`,
+  `edit.host_delta_put_unsupported`).
+- `lutaml.lml_tooling_capabilities()`, `lutaml.lml_tooling_refusals()`,
+  `lutaml.lml_tooling_capability(id)` and `lutaml.lml_tooling_refusal(id)`
+  expose the LML tooling probe. The crate's compile-time probe still lists
+  `binding.python.lml_tooling` as unavailable because the probe lives in
+  `lutaml-rs`; this package now exposes the corresponding schema, include
+  manifest, transfer and live-model APIs.
+- `lutaml.refuse(feature, clause, detail)` raises `UnsupportedFeatureError`
+  with the named clause; `lutaml.capability_refuse(feature, detail)` returns
+  the structured refusal record or `None`.
+- Native exceptions carry structured attributes: `LutamlError` from contract
+  errors exposes `reason`, `model_id`, `attribute`, `format`, `rule`,
+  `location`, `klass`, `detail` and `clause`; LML errors expose `kind`,
+  `code`, `detail`, `line`, `column` and `span`; graph errors keep `code`,
+  `message`, `node`, `attribute` and `path`.
+
+## Exact values
+
+`lutaml_rs::values` is bound without a floating-point bridge:
+
+- `lutaml.ExactDecimal` validates plain-decimal lexical forms (`1.50`, `.5`,
+  `5.`, `+1`), keeps the authored lexical form (`value`), renders the
+  canonical spelling (`canonical()`), and exposes exact `numerator` /
+  `denominator` integers and `from_rational(numerator, denominator)`
+  (non-terminating rationals such as `1/3` are refused).
+- `lutaml.ExactInteger` keeps arbitrary-size integer spellings and exposes
+  `integer` as a Python `int`.
+- `lutaml.PortableFloat`, `lutaml.float_wire(value)` and
+  `lutaml.parse_float_wire(text)` implement the Ruby-compatible shortest
+  round-trip float wire spelling; NaN and infinities are refused.
+- `lutaml.is_exact_decimal`, `lutaml.is_exact_integer`,
+  `lutaml.integer_in_range`, `lutaml.canonical_float` and
+  `lutaml.valid_hostname` expose the shared lexical predicates.
+
+## Portable declarations, hooks, and canonical verification
+
+- `lutaml.PortableDeclaration.load(source, format=None)` (and `load_json`,
+  `load_with_bindings`) wraps `lutaml_rs::portable::PortableDeclaration` and
+  exposes `checksum`, `canonical_json`, `roots`, `model_ids`, `source()`,
+  `bundle_json()`, `verify_materialization(bindings=None)`,
+  `plan_graph(format)` / `plan_graph_json(format)` for the key-value formats,
+  and the serialization hook seam: `serialization_hooks(model_id)`,
+  `all_hooks()`, and `custom_serialization(model_id, name)` which refuses
+  unimplemented declared hook slots with `reason="CustomSerialization"` naming
+  the slot. Trusted `default_bindings` / `polymorphic_bindings` tables are
+  validated with the same refusal gates as Ruby.
+- `lutaml.jcs_canonical_json(text)` / `lutaml.jcs_canonical_sha256(text)`
+  implement RFC 8785 canonical JSON; `lutaml.ruby_canonical_json(value)` and
+  `lutaml.bundle_checksum(value)` implement the bundle canonical spelling and
+  semantic checksum (excluding `provenance`).
+- `lutaml.verify_bundle(source, expected_checksum=None, format=None)` verifies
+  a portable bundle or v1 document, optionally checks an expected checksum,
+  and reports whether the supplied JSON is already canonical
+  (`is_canonical_json`). Checksum mismatches carry
+  `reason="ChecksumMismatch"`.
+- `lutaml.Graph.delta_put(previous)` and `graph.delta_put_json(previous)`
+  expose `InstanceGraph::delta_put`; refusals carry the named clause
+  (`edit.delta_schema_changed`, `edit.delta_unsupported`).
+
+## Agent-contract export helpers and explicit boundaries
+
+`lutaml.contracts` (re-exported from `lutaml`) provides:
+
+- `lutaml.json_schema(source, root=None, ...)`, `lutaml.yaml_schema(...)` and
+  `lutaml.schema_value(...)` export schema contracts from a compiled model,
+  LML source text or path. `lutaml.schema_digest(schema)` hashes a schema with
+  JCS, and `lutaml.json_schema_identity(...)` returns the schema with
+  `profile`, `dialect`, `schema_sha256`, `model_sha256` and
+  `generator_version`.
+- `lutaml.mcp_tool_schema(...)`, `lutaml.odcs_contract(...)` and
+  `lutaml.verify_receipt(...)` refuse by name with stable clauses
+  (`agent/mcp_tool_schema_unsupported`, `agent/odcs_contract_unsupported`,
+  `agent/validation_receipt_unsupported`) because `lutaml-rs` 0.1.8 has no
+  MCP tool-schema, ODCS v3.2 or validation-receipt implementation. No partial
+  contract is emitted.
+- `lutaml.agent_contract_capabilities()` and
+  `lutaml.agent_contract_boundaries()` list the supported and refused
+  agent-contract surfaces.
+
+## Typing, packaging, and examples
+
+Both `lutaml` and `lutaml_rs` ship `py.typed`, `.pyi` stubs covering every
+public name in `__all__`, and the native stub `_lutaml_native.pyi`.
+`tests/test_packaging.py` checks metadata, stub syntax, and public-name
+coverage. `tests/test_examples.py` runs the recipes under `examples/`:
+`xml_json_yaml_workflow.py`, `live_editing.py`, `agent_contract.py`, and
+`pydantic_interop.py` (which skips its Pydantic steps when Pydantic is not
+installed).
+
+## Known boundaries
+
+- MCP tool schemas, ODCS v3.2 contracts, and validation-receipt formats are not
+  implemented in `lutaml-rs` 0.1.8; the Python helpers refuse with the named
+  clauses above. Canonical bundle verification is available through
+  `verify_bundle` and `bundle_checksum`.
+- XML and TOML portable codec generators (`PortableDeclaration::
+  generate_xml_codecs` / `generate_toml_codecs`) are gated on `lutaml-rs`
+  features not enabled by this binding; `generate_models` and
+  `generate_json_codecs` remain available.
+- LML document `to_xml`/`from_xml` transfers and live models are exposed, but
+  JSON/YAML transfer positions remain unpositioned (named
+  `live/transfer_spans_unpositioned` by the crate).
+- `model.evolution`, `model.runtime-register`, path filters, and other refused
+  model/format features refuse by clause through `capability_matrix()` and
+  `check_feature()`.
+
 ## Ecosystem and compatibility
 
 - [lutaml-rs](https://github.com/lutaml/lutaml-rs) — Rust engine powering the
