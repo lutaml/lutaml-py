@@ -28,6 +28,7 @@ use pyo3::types::{PyDict, PyDictMethods};
 #[cfg(feature = "portable")]
 use std::collections::BTreeMap;
 
+mod capability_py;
 mod graph;
 
 #[cfg(feature = "portable")]
@@ -38,7 +39,12 @@ use lutaml_rs::contracts::{
 use lutaml_rs::lml::{self, Node, Snapshot};
 
 #[cfg(feature = "portable")]
+mod live_py;
+#[cfg(feature = "portable")]
 mod lml_py;
+#[cfg(feature = "portable")]
+mod portable_py;
+mod values_py;
 
 #[cfg(feature = "grammar")]
 mod grammar_py;
@@ -89,8 +95,33 @@ create_exception!(
     "Raised when an LML file or directory cannot be read."
 );
 
-fn contract_error(error: &ContractError) -> PyErr {
-    LutamlError::new_err(error.to_string())
+create_exception!(
+    _lutaml_native,
+    UnsupportedFeatureError,
+    LutamlError,
+    "Raised when a feature is refused by its stable named clause."
+);
+
+create_exception!(
+    _lutaml_native,
+    LiveModelError,
+    LutamlError,
+    "Raised when a live LML model operation fails or a shape is unsupported."
+);
+
+pub(crate) fn contract_error(py: Python<'_>, error: &ContractError) -> PyErr {
+    let err = LutamlError::new_err(error.to_string());
+    let value = err.value_bound(py);
+    let _ = value.setattr("reason", format!("{:?}", error.reason));
+    let _ = value.setattr("model_id", error.model_id.clone());
+    let _ = value.setattr("attribute", error.attribute.clone());
+    let _ = value.setattr("format", error.format.clone());
+    let _ = value.setattr("rule", error.rule.clone());
+    let _ = value.setattr("location", error.location.as_str());
+    let _ = value.setattr("klass", error.klass.clone());
+    let _ = value.setattr("detail", error.detail.clone());
+    let _ = value.setattr("clause", error.refusal_clause());
+    err
 }
 
 /// Report the compiled bundle's identity as a dict with ``id``, ``version``
@@ -126,6 +157,14 @@ fn capabilities() -> Vec<&'static str> {
         "canonical-json",
         "rust-generator",
         "lml-runtime",
+        "lml-tooling",
+        "lml-schema",
+        "lml-live",
+        "lml-transfer",
+        "capability-matrix",
+        "exact-values",
+        "portable-declaration",
+        "graph-delta",
     ]);
     #[cfg(feature = "canon")]
     names.push("canonical-equivalence");
@@ -146,7 +185,7 @@ impl PyRecord {
     fn parse(py: Python<'_>, json: String) -> PyResult<Self> {
         let record = py
             .allow_threads(|| read_record(&json))
-            .map_err(|error| contract_error(&error))?;
+            .map_err(|error| contract_error(py, &error))?;
         py.allow_threads(|| record.validate()).map_err(|error| {
             LutamlError::new_err(format!(
                 "{} at {}/{}",
@@ -165,7 +204,7 @@ impl PyRecord {
     /// Serialize this record in portable-exact-json-v1 form.
     fn serialize(&self, py: Python<'_>) -> PyResult<String> {
         py.allow_threads(|| write_record(&self.0))
-            .map_err(|error| contract_error(&error))
+            .map_err(|error| contract_error(py, &error))
     }
 
     /// Alias for ``serialize``.
@@ -179,7 +218,7 @@ impl PyRecord {
 }
 
 #[cfg(feature = "portable")]
-fn source_bytes(source: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
+pub(crate) fn source_bytes(source: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
     if let Ok(bytes) = source.downcast::<PyBytes>() {
         Ok(bytes.as_bytes().to_vec())
     } else if let Ok(text) = source.extract::<String>() {
@@ -190,7 +229,7 @@ fn source_bytes(source: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
 }
 
 #[cfg(feature = "portable")]
-fn input_format(format: Option<&str>) -> PyResult<InputFormat> {
+pub(crate) fn input_format(format: Option<&str>) -> PyResult<InputFormat> {
     match format.map(str::to_ascii_lowercase).as_deref() {
         None | Some("json") => Ok(InputFormat::Json),
         Some("yaml" | "yml") => Ok(InputFormat::Yaml),
@@ -201,7 +240,7 @@ fn input_format(format: Option<&str>) -> PyResult<InputFormat> {
 }
 
 #[cfg(feature = "portable")]
-fn snapshot_id(snapshot: &Snapshot) -> Option<String> {
+pub(crate) fn snapshot_id(snapshot: &Snapshot) -> Option<String> {
     let tree = snapshot.tree();
     if let Some(roots) = tree.get("roots").and_then(Node::array) {
         return roots.first().and_then(Node::string).map(str::to_owned);
@@ -215,7 +254,7 @@ fn snapshot_id(snapshot: &Snapshot) -> Option<String> {
 }
 
 #[cfg(feature = "portable")]
-fn snapshot_version(snapshot: &Snapshot) -> Option<u64> {
+pub(crate) fn snapshot_version(snapshot: &Snapshot) -> Option<u64> {
     let tree = snapshot.tree();
     tree.get("lml_bundle")
         .and_then(Node::integer)
@@ -223,7 +262,7 @@ fn snapshot_version(snapshot: &Snapshot) -> Option<u64> {
 }
 
 #[cfg(feature = "portable")]
-fn snapshot_roots(snapshot: &Snapshot) -> Vec<String> {
+pub(crate) fn snapshot_roots(snapshot: &Snapshot) -> Vec<String> {
     snapshot
         .tree()
         .get("roots")
@@ -258,7 +297,7 @@ impl PortableBundle {
         let format = input_format(format)?;
         let snapshot = py
             .allow_threads(|| lml::load(&bytes, format))
-            .map_err(|error| contract_error(&error))?;
+            .map_err(|error| contract_error(py, &error))?;
         Ok(Self(snapshot))
     }
 
@@ -305,10 +344,10 @@ impl PortableBundle {
     }
 
     /// Raise when ``expected`` differs from ``checksum``.
-    fn verify_checksum(&self, expected: &str) -> PyResult<()> {
+    fn verify_checksum(&self, py: Python<'_>, expected: &str) -> PyResult<()> {
         self.0
             .verify_checksum(expected)
-            .map_err(|error| contract_error(&error))
+            .map_err(|error| contract_error(py, &error))
     }
 
     /// Write the pinned canonical JSON text (same as ``canonical_json``).
@@ -317,8 +356,11 @@ impl PortableBundle {
     }
 
     /// Serialize the typed bundle graph as JSON (bundles only).
-    fn bundle_json(&self) -> PyResult<String> {
-        let bundle = self.0.bundle().map_err(|error| contract_error(&error))?;
+    fn bundle_json(&self, py: Python<'_>) -> PyResult<String> {
+        let bundle = self
+            .0
+            .bundle()
+            .map_err(|error| contract_error(py, &error))?;
         serde_json::to_string(&bundle).map_err(|error| LutamlError::new_err(error.to_string()))
     }
 
@@ -374,11 +416,11 @@ fn load_bundle(
     let bytes = source_bytes(source)?;
     let format = input_format(format)?;
     py.allow_threads(|| lml::load_bundle(&bytes, format))
-        .map_err(|error| contract_error(&error))
+        .map_err(|error| contract_error(py, &error))
 }
 
 #[cfg(feature = "portable")]
-fn parse_bindings(bindings: Option<&Bound<'_, PyAny>>) -> PyResult<TypeBindings> {
+pub(crate) fn parse_bindings(bindings: Option<&Bound<'_, PyAny>>) -> PyResult<TypeBindings> {
     let mut result = TypeBindings::new();
     let Some(value) = bindings else {
         return Ok(result);
@@ -440,7 +482,7 @@ fn model_names(
 ) -> PyResult<Py<PyAny>> {
     let bundle = load_bundle(py, source, format)?;
     let names =
-        lutaml_rs::generator::model_names(&bundle).map_err(|error| contract_error(&error))?;
+        lutaml_rs::generator::model_names(&bundle).map_err(|error| contract_error(py, &error))?;
     source_map_to_py(py, names)
 }
 
@@ -460,7 +502,7 @@ fn generate_models(
     let bindings = parse_bindings(bindings)?;
     let files = py
         .allow_threads(|| lutaml_rs::generator::RustEmitter.generate_models(&bundle, &bindings))
-        .map_err(|error| contract_error(&error))?;
+        .map_err(|error| contract_error(py, &error))?;
     source_map_to_py(py, files)
 }
 
@@ -480,7 +522,7 @@ fn generate_json_codecs(
         .allow_threads(|| {
             lutaml_rs::codecs::RustJsonEmitter.generate_json_codecs(&bundle, &bindings)
         })
-        .map_err(|error| contract_error(&error))?;
+        .map_err(|error| contract_error(py, &error))?;
     source_map_to_py(py, files)
 }
 
@@ -574,11 +616,18 @@ fn _lutaml_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add("LmlCastError", py.get_type_bound::<LmlCastError>())?;
     m.add("LmlIoError", py.get_type_bound::<LmlIoError>())?;
+    m.add(
+        "UnsupportedFeatureError",
+        py.get_type_bound::<UnsupportedFeatureError>(),
+    )?;
+    m.add("LiveModelError", py.get_type_bound::<LiveModelError>())?;
     m.add_function(wrap_pyfunction!(validate_bundle, m)?)?;
     m.add_function(wrap_pyfunction!(capabilities, m)?)?;
     m.add_function(wrap_pyfunction!(registry_detect_json, m)?)?;
     m.add_class::<PyRecord>()?;
     graph::register(m)?;
+    capability_py::register(m)?;
+    values_py::register(m)?;
     #[cfg(feature = "portable")]
     {
         m.add_class::<PortableBundle>()?;
@@ -592,6 +641,17 @@ fn _lutaml_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<lml_py::PyLmlInstance>()?;
         m.add_function(wrap_pyfunction!(lml_py::compile_lml, m)?)?;
         m.add_function(wrap_pyfunction!(lml_py::load_lml, m)?)?;
+        m.add_function(wrap_pyfunction!(lml_py::lml_bounds, m)?)?;
+        m.add_function(wrap_pyfunction!(lml_py::lml_to_json, m)?)?;
+        m.add_function(wrap_pyfunction!(lml_py::lml_from_json, m)?)?;
+        m.add_function(wrap_pyfunction!(lml_py::lml_to_yaml, m)?)?;
+        m.add_function(wrap_pyfunction!(lml_py::lml_from_yaml, m)?)?;
+        m.add_function(wrap_pyfunction!(lml_py::lml_to_xml, m)?)?;
+        m.add_function(wrap_pyfunction!(lml_py::lml_from_xml, m)?)?;
+        m.add_function(wrap_pyfunction!(lml_py::lml_canonical, m)?)?;
+        m.add_function(wrap_pyfunction!(lml_py::lml_canonical_sha256, m)?)?;
+        live_py::register(m)?;
+        portable_py::register(m)?;
     }
     #[cfg(feature = "canon")]
     {

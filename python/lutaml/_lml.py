@@ -774,6 +774,11 @@ class LmlCompiledModel(Mapping):
             for name, meta in all_class_metadata.items()
             if meta.kind == "data_type"
         }
+        self.grammars = [
+            LmlMetadata(dict(entry))
+            for entry in (metadata.get("grammars") or [])
+        ]
+        self.security_bounds = dict(metadata.get("security_bounds") or {})
         self.metadata = LmlMetadata(
             {
                 "name": self._model_name,
@@ -783,6 +788,8 @@ class LmlCompiledModel(Mapping):
                 "classes": self.class_metadata,
                 "data_types": self.data_type_metadata,
                 "primitives": list(metadata.get("primitives") or []),
+                "grammars": self.grammars,
+                "security_bounds": self.security_bounds,
             }
         )
         self.classes: Dict[str, type] = {}
@@ -845,6 +852,95 @@ class LmlCompiledModel(Mapping):
         """Return the native executable codec for ``name``."""
         return self._native.codec(name)
 
+    @property
+    def source_path(self) -> Optional[str]:
+        """The source file this model was loaded from, if any."""
+        return self._native.source_path
+
+    def to_lml(self) -> str:
+        """Render the canonical LML text form of the loaded document."""
+        return self._native.to_lml()
+
+    def to_json(self) -> str:
+        """Emit the loaded document's JSON transfer."""
+        return self._native.to_json()
+
+    def to_yaml(self) -> str:
+        """Emit the loaded document's YAML transfer."""
+        return self._native.to_yaml()
+
+    def to_xml(self, prefix: Optional[str] = None) -> str:
+        """Emit the loaded document's XML transfer."""
+        return self._native.to_xml(prefix)
+
+    def to_format(self, format: str) -> str:
+        """Emit the loaded document in ``lml``/``json``/``yaml``/``xml``."""
+        return self._native.to_format(format)
+
+    def include_manifest(self) -> List[Dict[str, str]]:
+        """Return the per-file include manifest in depth-first read order."""
+        return self._native.include_manifest()
+
+    def verify_include_manifest(self) -> None:
+        """Re-read every include and verify its SHA-256 digest."""
+        self._native.verify_include_manifest()
+
+    def to_json_schema(
+        self,
+        root: Optional[str] = None,
+        id: Optional[str] = None,
+        title: Optional[str] = None,
+        description: Optional[str] = None,
+        pretty: bool = False,
+    ) -> str:
+        """Generate a JSON Schema (draft 2020-12) for the model."""
+        return self._native.to_json_schema(
+            root, id, title, description, pretty
+        )
+
+    def to_yaml_schema(
+        self,
+        root: Optional[str] = None,
+        id: Optional[str] = None,
+        title: Optional[str] = None,
+        description: Optional[str] = None,
+        pretty: bool = False,
+    ) -> str:
+        """Generate a YAML Schema for the model."""
+        return self._native.to_yaml_schema(
+            root, id, title, description, pretty
+        )
+
+    def schema_value(
+        self,
+        root: Optional[str] = None,
+        id: Optional[str] = None,
+        title: Optional[str] = None,
+        description: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Return the generated schema as a plain Python mapping."""
+        return self._native.schema_value(root, id, title, description)
+
+    def hydrate(self, name: str) -> Optional[Dict[str, Any]]:
+        """Hydrate a named instance from the document, or ``None``."""
+        return self._native.hydrate(name)
+
+    def instances(self) -> List[Dict[str, Any]]:
+        """Hydrate every top-level instance declared on the document."""
+        return self._native.instances()
+
+    def instance_names(self) -> List[str]:
+        """Return the names of the top-level instances."""
+        return self._native.instance_names()
+
+    def validate_bounds(self, bounds: Mapping[str, int]) -> None:
+        """Validate the loaded document against explicit security bounds."""
+        self._native.validate_bounds(dict(bounds))
+
+    def grammar_bounds(self, name: str) -> Optional[Dict[str, int]]:
+        """Return the effective security bounds of a named grammar."""
+        return self._native.grammar_bounds(name)
+
     def __repr__(self) -> str:
         return (
             f"LmlCompiledModel(name={self._model_name!r}, "
@@ -857,24 +953,42 @@ def _build_registry(native: Any) -> LmlCompiledModel:
     return LmlCompiledModel(native, metadata)
 
 
-def compile(text: str) -> LmlCompiledModel:
-    """Compile inline LML source text into generated Python classes."""
+def compile(
+    text: str, bounds: Optional[Mapping[str, int]] = None
+) -> LmlCompiledModel:
+    """Compile inline LML source text into generated Python classes.
+
+    ``bounds`` optionally overrides the grammar security bounds
+    (``max_input_bytes``, ``max_tree_depth``, ``max_collection_length``,
+    ``max_recursion_depth``, ``max_nodes``).
+    """
     if not isinstance(text, str):
         raise TypeError("compile() expects LML source text (str)")
-    return _build_registry(_native.LmlCompiled.compile(text))
+    return _build_registry(
+        _native.LmlCompiled.compile(
+            text, dict(bounds) if bounds is not None else None
+        )
+    )
 
 
-def _load_path(path: Any) -> LmlCompiledModel:
+def _load_path(
+    path: Any, bounds: Optional[Mapping[str, int]] = None
+) -> LmlCompiledModel:
     path_str = _os.fspath(path)
     if isinstance(path_str, bytes):
         path_str = _os.fsdecode(path_str)
-    return _build_registry(_native.LmlCompiled.load_path(path_str))
+    model = _build_registry(_native.LmlCompiled.load_path(path_str))
+    if bounds is not None:
+        model.validate_bounds(bounds)
+    return model
 
 
-def load(input: Any) -> LmlCompiledModel:
+def load(
+    input: Any, bounds: Optional[Mapping[str, int]] = None
+) -> LmlCompiledModel:
     """Load LML from inline text, a `.lml` file or a directory of sources."""
     if isinstance(input, _os.PathLike):
-        return _load_path(input)
+        return _load_path(input, bounds)
     if isinstance(input, str):
         if (
             "\0" not in input
@@ -882,10 +996,10 @@ def load(input: Any) -> LmlCompiledModel:
             and "\r" not in input
             and _os.path.exists(input)
         ):
-            return _load_path(input)
+            return _load_path(input, bounds)
         if "{" in input or "\n" in input or "\r" in input:
-            return compile(input)
-        return _load_path(input)
+            return compile(input, bounds)
+        return _load_path(input, bounds)
     raise TypeError(
         "load() expects LML source text, a file path or a directory path"
     )

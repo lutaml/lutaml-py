@@ -5,10 +5,11 @@
 use std::collections::BTreeMap;
 
 use lutaml_rs::contracts::BuiltinType;
+use lutaml_rs::lml::schema::SchemaOptions;
 use lutaml_rs::lml::{
-    CompiledAttribute, CompiledClass, CompiledDataType, CompiledEnum, CompiledModel,
-    CompiledTypeRef, LmlError, LmlErrorKind, LmlMapping, LmlNamespace, LmlRuntime,
-    LmlSerializationMapping, ModelCodec, ModelFormat, ModelValue,
+    self, CompiledAttribute, CompiledClass, CompiledDataType, CompiledEnum, CompiledModel,
+    CompiledTypeRef, HydratedInstance, LmlError, LmlErrorKind, LmlMapping, LmlNamespace,
+    LmlRuntime, LmlSecurityBounds, LmlSerializationMapping, ModelCodec, ModelFormat, ModelValue,
 };
 use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -17,17 +18,131 @@ use serde_json::{json, Map, Value};
 
 use crate::{LmlCastError, LmlIoError, LmlParseError, LmlValidationError, LutamlError};
 
-pub(crate) fn lml_error(error: &LmlError) -> PyErr {
+pub(crate) fn lml_error(py: Python<'_>, error: &LmlError) -> PyErr {
     let message = error.to_string();
-    match error.kind {
-        LmlErrorKind::Parse | LmlErrorKind::Transfer | LmlErrorKind::Security => {
-            LmlParseError::new_err(message)
-        }
-        LmlErrorKind::Validation => LmlValidationError::new_err(message),
-        LmlErrorKind::Cast => LmlCastError::new_err(message),
-        LmlErrorKind::Io => LmlIoError::new_err(message),
-        LmlErrorKind::Invalid => LutamlError::new_err(message),
+    let (kind, err) = match error.kind {
+        LmlErrorKind::Parse => ("parse", LmlParseError::new_err(message)),
+        LmlErrorKind::Transfer => ("transfer", LmlParseError::new_err(message)),
+        LmlErrorKind::Security => ("security", LmlParseError::new_err(message)),
+        LmlErrorKind::Validation => ("validation", LmlValidationError::new_err(message)),
+        LmlErrorKind::Cast => ("cast", LmlCastError::new_err(message)),
+        LmlErrorKind::Io => ("io", LmlIoError::new_err(message)),
+        LmlErrorKind::Invalid => ("invalid", LutamlError::new_err(message)),
+    };
+    let value = err.value_bound(py);
+    let _ = value.setattr("kind", kind);
+    let _ = value.setattr("code", error.code.clone());
+    let _ = value.setattr("detail", error.message.as_str());
+    let _ = value.setattr("line", error.line);
+    let _ = value.setattr("column", error.column);
+    if let Ok(span) = crate::live_py::span_to_py(py, error.span.as_ref()) {
+        let _ = value.setattr("span", span);
     }
+    err
+}
+
+fn bounds_from_py(
+    py: Python<'_>,
+    bounds: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Option<LmlSecurityBounds>> {
+    let Some(bounds) = bounds else {
+        return Ok(None);
+    };
+    if bounds.is_none() {
+        return Ok(None);
+    }
+    let json = crate::graph::neutral_json_from_py(py, bounds)?;
+    let value: Value = serde_json::from_str(&json)
+        .map_err(|error| PyValueError::new_err(format!("invalid security bounds: {error}")))?;
+    let map = value
+        .as_object()
+        .ok_or_else(|| PyValueError::new_err("security bounds must be a mapping"))?;
+    let mut result = LmlSecurityBounds::default();
+    for (key, value) in map {
+        let number = value.as_u64().ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "security bound {key:?} must be a non-negative integer"
+            ))
+        })?;
+        let number = usize::try_from(number)
+            .map_err(|_| PyValueError::new_err(format!("security bound {key:?} is too large")))?;
+        if !result.set_key(key, number) {
+            return Err(PyValueError::new_err(format!(
+                "unknown security bound {key:?}"
+            )));
+        }
+    }
+    Ok(Some(result))
+}
+
+fn bounds_dict(py: Python<'_>, bounds: &LmlSecurityBounds) -> PyResult<Py<PyAny>> {
+    let dict = PyDict::new_bound(py);
+    for (key, value) in bounds.all_entries() {
+        dict.set_item(key, value)?;
+    }
+    Ok(dict.into_any().unbind())
+}
+
+fn schema_options(
+    id: Option<String>,
+    title: Option<String>,
+    description: Option<String>,
+    pretty: bool,
+) -> SchemaOptions {
+    SchemaOptions {
+        id,
+        title,
+        description,
+        pretty,
+    }
+}
+
+fn hydrated_instance_value(instance: &HydratedInstance) -> Value {
+    let mut attributes = Map::new();
+    for (name, attribute) in &instance.attributes {
+        let mut entry = Map::new();
+        if let Some(value) = &attribute.value {
+            entry.insert("value".into(), value.as_value().clone());
+        }
+        if let Some(reference) = &attribute.reference {
+            entry.insert("reference".into(), json!(reference));
+        }
+        if let Some(type_name) = &attribute.type_name {
+            entry.insert("type".into(), json!(type_name));
+        }
+        entry.insert("extended".into(), json!(attribute.extended));
+        if !attribute.instances.is_empty() {
+            entry.insert(
+                "instances".into(),
+                Value::Array(
+                    attribute
+                        .instances
+                        .iter()
+                        .map(hydrated_instance_value)
+                        .collect(),
+                ),
+            );
+        }
+        attributes.insert(name.clone(), Value::Object(entry));
+    }
+    let mut out = Map::new();
+    if let Some(name) = &instance.name {
+        out.insert("name".into(), json!(name));
+    }
+    if let Some(type_name) = &instance.type_name {
+        out.insert("type".into(), json!(type_name));
+    }
+    if let Some(isa) = &instance.isa {
+        out.insert("isa".into(), json!(isa));
+    }
+    if let Some(definition) = &instance.definition {
+        out.insert("definition".into(), json!(definition));
+    }
+    out.insert("attributes".into(), Value::Object(attributes));
+    if let Some(nested) = &instance.nested {
+        out.insert("nested".into(), hydrated_instance_value(nested));
+    }
+    Value::Object(out)
 }
 
 fn parse_format(format: &str) -> PyResult<ModelFormat> {
@@ -649,7 +764,7 @@ impl PyLmlCodec {
         let codec = self.codec.clone();
         let instance = py
             .allow_threads(move || codec.from_format(format, &input))
-            .map_err(|error| lml_error(&error))?;
+            .map_err(|error| lml_error(py, &error))?;
         Ok(PyLmlInstance { instance })
     }
 
@@ -661,7 +776,7 @@ impl PyLmlCodec {
             let instance = codec.from_map(&map)?;
             codec.to_format(format, &instance)
         })
-        .map_err(|error| lml_error(&error))
+        .map_err(|error| lml_error(py, &error))
     }
 
     fn instance_from_fields(
@@ -673,7 +788,7 @@ impl PyLmlCodec {
         let codec = self.codec.clone();
         let instance = py
             .allow_threads(move || codec.from_map(&map))
-            .map_err(|error| lml_error(&error))?;
+            .map_err(|error| lml_error(py, &error))?;
         Ok(PyLmlInstance { instance })
     }
 
@@ -684,7 +799,7 @@ impl PyLmlCodec {
             let instance = codec.from_map(&map)?;
             codec.validate(&instance)
         })
-        .map_err(|error| lml_error(&error))
+        .map_err(|error| lml_error(py, &error))
     }
 }
 
@@ -698,6 +813,22 @@ impl PyLmlCodec {
 
     fn attribute_names(&self) -> Vec<String> {
         self.codec.attribute_names()
+    }
+
+    /// Effective security bounds of this executable codec.
+    #[getter]
+    fn bounds(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        bounds_dict(py, self.codec.bounds())
+    }
+
+    /// Return a copy of this codec with explicit security bounds
+    /// (``{"max_input_bytes": N, ...}``).
+    fn with_bounds(&self, py: Python<'_>, bounds: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let bounds = bounds_from_py(py, Some(bounds))?
+            .ok_or_else(|| PyValueError::new_err("bounds must be a mapping"))?;
+        Ok(Self {
+            codec: self.codec.clone().with_bounds(bounds),
+        })
     }
 
     fn attribute(&self, py: Python<'_>, name: &str) -> PyResult<Option<Py<PyAny>>> {
@@ -772,17 +903,19 @@ impl PyLmlCodec {
 /// A compiled set of LML model classes with executable codecs.
 #[pyclass(name = "LmlCompiled", module = "lutaml._lutaml_native")]
 pub(crate) struct PyLmlCompiled {
+    runtime: LmlRuntime,
     codecs: BTreeMap<String, ModelCodec>,
     metadata_json: String,
 }
 
 impl PyLmlCompiled {
-    fn from_runtime(runtime: &LmlRuntime) -> PyResult<Self> {
-        let codecs = runtime.codecs().map_err(|error| lml_error(&error))?;
+    fn from_runtime(py: Python<'_>, runtime: LmlRuntime) -> PyResult<Self> {
+        let codecs = runtime.codecs().map_err(|error| lml_error(py, &error))?;
         let metadata = build_metadata(runtime.model());
         let metadata_json = serde_json::to_string(&metadata)
             .map_err(|error| LutamlError::new_err(error.to_string()))?;
         Ok(Self {
+            runtime,
             codecs,
             metadata_json,
         })
@@ -792,12 +925,22 @@ impl PyLmlCompiled {
 #[pymethods]
 impl PyLmlCompiled {
     /// Compile inline LML source text into executable model classes.
+    /// ``bounds`` is an optional mapping overriding grammar security bounds.
     #[staticmethod]
-    fn compile(py: Python<'_>, source: String) -> PyResult<Self> {
+    #[pyo3(signature = (source, bounds = None))]
+    fn compile(
+        py: Python<'_>,
+        source: String,
+        bounds: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let bounds = bounds_from_py(py, bounds)?;
         let runtime = py
-            .allow_threads(move || LmlRuntime::from_lml(&source))
-            .map_err(|error| lml_error(&error))?;
-        Self::from_runtime(&runtime)
+            .allow_threads(move || match bounds {
+                Some(bounds) => LmlRuntime::from_lml_with_bounds(&source, &bounds),
+                None => LmlRuntime::from_lml(&source),
+            })
+            .map_err(|error| lml_error(py, &error))?;
+        Self::from_runtime(py, runtime)
     }
 
     /// Load a `.lml`/`.lutaml` file or a directory of them.
@@ -812,8 +955,180 @@ impl PyLmlCompiled {
                     LmlRuntime::from_file(&path)
                 }
             })
-            .map_err(|error| lml_error(&error))?;
-        Self::from_runtime(&runtime)
+            .map_err(|error| lml_error(py, &error))?;
+        Self::from_runtime(py, runtime)
+    }
+
+    /// The source path this runtime was loaded from, if any.
+    #[getter]
+    fn source_path(&self) -> Option<String> {
+        self.runtime.source_path().map(str::to_owned)
+    }
+
+    /// Render the canonical LML text form.
+    fn to_lml(&self) -> String {
+        self.runtime.to_lml()
+    }
+
+    /// Emit the document's JSON transfer.
+    fn to_json(&self, py: Python<'_>) -> PyResult<String> {
+        let runtime = self.runtime.clone();
+        py.allow_threads(move || runtime.to_json())
+            .map_err(|error| lml_error(py, &error))
+    }
+
+    /// Emit the document's YAML transfer.
+    fn to_yaml(&self, py: Python<'_>) -> PyResult<String> {
+        let runtime = self.runtime.clone();
+        py.allow_threads(move || runtime.to_yaml())
+            .map_err(|error| lml_error(py, &error))
+    }
+
+    /// Emit the document's XML transfer.
+    #[pyo3(signature = (prefix = None))]
+    fn to_xml(&self, py: Python<'_>, prefix: Option<&str>) -> PyResult<String> {
+        let runtime = self.runtime.clone();
+        let prefix = prefix.map(str::to_owned);
+        py.allow_threads(move || runtime.to_xml_with_prefix(prefix.as_deref()))
+            .map_err(|error| lml_error(py, &error))
+    }
+
+    /// Emit the document in ``lml``/``json``/``yaml``/``xml``.
+    fn to_format(&self, py: Python<'_>, format: &str) -> PyResult<String> {
+        match format.to_ascii_lowercase().as_str() {
+            "lml" => Ok(self.runtime.to_lml()),
+            "json" => self.to_json(py),
+            "yaml" | "yml" => self.to_yaml(py),
+            "xml" => self.to_xml(py, None),
+            other => Err(PyValueError::new_err(format!(
+                "unsupported LML document format {other:?}; expected \"lml\", \"json\", \"yaml\" or \"xml\""
+            ))),
+        }
+    }
+
+    /// The deterministic per-file include manifest
+    /// (``[{"path", "sha256"}]``) in depth-first read order.
+    fn include_manifest(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        crate::graph::serde_to_py(py, self.runtime.include_manifest())
+    }
+
+    /// Re-read every manifest file and verify its SHA-256 digest.
+    fn verify_include_manifest(&self, py: Python<'_>) -> PyResult<()> {
+        for entry in self.runtime.include_manifest() {
+            let bytes = std::fs::read(&entry.path).map_err(|error| {
+                lml_error(
+                    py,
+                    &LmlError::io(format!("cannot read {}: {error}", entry.path)),
+                )
+            })?;
+            entry
+                .verify(&bytes)
+                .map_err(|error| lml_error(py, &error))?;
+        }
+        Ok(())
+    }
+
+    /// Generate a JSON Schema (draft 2020-12) for the default or named root.
+    #[pyo3(signature = (root = None, id = None, title = None, description = None, pretty = false))]
+    fn to_json_schema(
+        &self,
+        py: Python<'_>,
+        root: Option<&str>,
+        id: Option<String>,
+        title: Option<String>,
+        description: Option<String>,
+        pretty: bool,
+    ) -> PyResult<String> {
+        let runtime = self.runtime.clone();
+        let options = schema_options(id, title, description, pretty);
+        let root = root.map(str::to_owned);
+        py.allow_threads(move || runtime.to_json_schema_with(root.as_deref(), &options))
+            .map_err(|error| lml_error(py, &error))
+    }
+
+    /// Generate a YAML Schema for the default or named root.
+    #[pyo3(signature = (root = None, id = None, title = None, description = None, pretty = false))]
+    fn to_yaml_schema(
+        &self,
+        py: Python<'_>,
+        root: Option<&str>,
+        id: Option<String>,
+        title: Option<String>,
+        description: Option<String>,
+        pretty: bool,
+    ) -> PyResult<String> {
+        let runtime = self.runtime.clone();
+        let options = schema_options(id, title, description, pretty);
+        let root = root.map(str::to_owned);
+        py.allow_threads(move || runtime.to_yaml_schema_with(root.as_deref(), &options))
+            .map_err(|error| lml_error(py, &error))
+    }
+
+    /// Build the schema as a Python mapping.
+    #[pyo3(signature = (root = None, id = None, title = None, description = None))]
+    fn schema_value(
+        &self,
+        py: Python<'_>,
+        root: Option<&str>,
+        id: Option<String>,
+        title: Option<String>,
+        description: Option<String>,
+    ) -> PyResult<Py<PyAny>> {
+        let runtime = self.runtime.clone();
+        let options = schema_options(id, title, description, false);
+        let root = root.map(str::to_owned);
+        let value = py
+            .allow_threads(move || runtime.schema_value(root.as_deref(), &options))
+            .map_err(|error| lml_error(py, &error))?;
+        let text = serde_json::to_string(&value)
+            .map_err(|error| LutamlError::new_err(error.to_string()))?;
+        crate::graph::json_text_to_py(py, &text)
+    }
+
+    /// Hydrate a named instance from the document, or ``None`` when absent.
+    fn hydrate(&self, py: Python<'_>, name: &str) -> PyResult<Py<PyAny>> {
+        match self.runtime.hydrate(name) {
+            Some(instance) => crate::graph::serde_to_py(py, &hydrated_instance_value(&instance)),
+            None => Ok(py.None()),
+        }
+    }
+
+    /// Hydrate every top-level instance declared on the document.
+    fn instances(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let runtime = self.runtime.clone();
+        let hydrated = py
+            .allow_threads(move || runtime.hydrate_all())
+            .into_iter()
+            .map(|instance| hydrated_instance_value(&instance))
+            .collect();
+        crate::graph::serde_to_py(py, &Value::Array(hydrated))
+    }
+
+    /// Names of the top-level instances declared on the document.
+    fn instance_names(&self) -> Vec<String> {
+        self.runtime
+            .all_instances()
+            .into_iter()
+            .filter_map(|instance| instance.name.clone())
+            .collect()
+    }
+
+    /// Validate this runtime's document graph against explicit security
+    /// bounds (``{"max_input_bytes": N, ...}``).
+    fn validate_bounds(&self, py: Python<'_>, bounds: &Bound<'_, PyAny>) -> PyResult<()> {
+        let bounds = bounds_from_py(py, Some(bounds))?
+            .ok_or_else(|| PyValueError::new_err("bounds must be a mapping"))?;
+        self.runtime
+            .validate_bounds(&bounds)
+            .map_err(|error| lml_error(py, &error))
+    }
+
+    /// Effective security bounds of a named grammar declaration, if present.
+    fn grammar_bounds(&self, py: Python<'_>, name: &str) -> PyResult<Py<PyAny>> {
+        match self.runtime.grammar_bounds(name) {
+            Some(bounds) => bounds_dict(py, bounds),
+            None => Ok(py.None()),
+        }
     }
 
     /// Canonical JSON-encoded model metadata.
@@ -842,12 +1157,110 @@ impl PyLmlCompiled {
 
 /// Compile inline LML source text into a compiled model set.
 #[pyfunction]
-pub(crate) fn compile_lml(py: Python<'_>, source: String) -> PyResult<PyLmlCompiled> {
-    PyLmlCompiled::compile(py, source)
+#[pyo3(signature = (source, bounds = None))]
+pub(crate) fn compile_lml(
+    py: Python<'_>,
+    source: String,
+    bounds: Option<&Bound<'_, PyAny>>,
+) -> PyResult<PyLmlCompiled> {
+    PyLmlCompiled::compile(py, source, bounds)
 }
 
 /// Load a `.lml`/`.lutaml` file or directory into a compiled model set.
 #[pyfunction]
 pub(crate) fn load_lml(py: Python<'_>, path: String) -> PyResult<PyLmlCompiled> {
     PyLmlCompiled::load_path(py, path)
+}
+
+/// Default grammar security bounds as a mapping.
+#[pyfunction]
+pub(crate) fn lml_bounds(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    bounds_dict(py, &LmlSecurityBounds::default())
+}
+
+/// Parse LML text and return the document's JSON transfer.
+#[pyfunction]
+pub(crate) fn lml_to_json(py: Python<'_>, input: String) -> PyResult<String> {
+    py.allow_threads(move || {
+        let document = lml::parse_lml(&input)?;
+        lml::to_json(&document)
+    })
+    .map_err(|error| lml_error(py, &error))
+}
+
+/// Parse an LML JSON transfer and return its canonical LML text.
+#[pyfunction]
+pub(crate) fn lml_from_json(py: Python<'_>, input: String) -> PyResult<String> {
+    py.allow_threads(move || {
+        let document = lml::from_json(&input)?;
+        Ok::<_, LmlError>(lml::format_canonical(&document))
+    })
+    .map_err(|error| lml_error(py, &error))
+}
+
+/// Parse LML text and return the document's YAML transfer.
+#[pyfunction]
+pub(crate) fn lml_to_yaml(py: Python<'_>, input: String) -> PyResult<String> {
+    py.allow_threads(move || {
+        let document = lml::parse_lml(&input)?;
+        lml::to_yaml(&document)
+    })
+    .map_err(|error| lml_error(py, &error))
+}
+
+/// Parse an LML YAML transfer and return its canonical LML text.
+#[pyfunction]
+pub(crate) fn lml_from_yaml(py: Python<'_>, input: String) -> PyResult<String> {
+    py.allow_threads(move || {
+        let document = lml::from_yaml(&input)?;
+        Ok::<_, LmlError>(lml::format_canonical(&document))
+    })
+    .map_err(|error| lml_error(py, &error))
+}
+
+/// Parse LML text and return the document's XML transfer.
+#[pyfunction]
+#[pyo3(signature = (input, prefix = None))]
+pub(crate) fn lml_to_xml(py: Python<'_>, input: String, prefix: Option<&str>) -> PyResult<String> {
+    let prefix = prefix.map(str::to_owned);
+    py.allow_threads(move || {
+        let document = lml::parse_lml(&input)?;
+        lml::to_xml_with_prefix(&document, prefix.as_deref())
+    })
+    .map_err(|error| lml_error(py, &error))
+}
+
+/// Parse an LML XML transfer and return its canonical LML text.
+#[pyfunction]
+pub(crate) fn lml_from_xml(py: Python<'_>, input: String) -> PyResult<String> {
+    py.allow_threads(move || {
+        let document = lml::from_xml(&input)?;
+        Ok::<_, LmlError>(lml::format_canonical(&document))
+    })
+    .map_err(|error| lml_error(py, &error))
+}
+
+/// Parse LML text and return its canonical formatted form.
+#[pyfunction]
+pub(crate) fn lml_canonical(py: Python<'_>, input: String) -> PyResult<String> {
+    py.allow_threads(move || {
+        let document = lml::parse_lml(&input)?;
+        Ok::<_, LmlError>(lml::format_canonical(&document))
+    })
+    .map_err(|error| lml_error(py, &error))
+}
+
+/// Parse LML text and return the RFC 8785 sha256 of its JSON transfer tree.
+#[pyfunction]
+pub(crate) fn lml_canonical_sha256(py: Python<'_>, input: String) -> PyResult<String> {
+    let text = py
+        .allow_threads(move || {
+            let document = lml::parse_lml(&input)?;
+            lml::to_json(&document)
+        })
+        .map_err(|error| lml_error(py, &error))?;
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|error| LutamlError::new_err(format!("invalid JSON transfer: {error}")))?;
+    lutaml_rs::portable::jcs_canonical_sha256(&value)
+        .ok_or_else(|| LutamlError::new_err("a non-finite float has no canonical JSON spelling"))
 }

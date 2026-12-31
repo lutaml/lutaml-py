@@ -20,7 +20,7 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
-fn graph_error(py: Python<'_>, error: &KernelGraphError) -> PyErr {
+pub(crate) fn graph_error(py: Python<'_>, error: &KernelGraphError) -> PyErr {
     let err = crate::GraphError::new_err(error.to_string());
     let value = err.value_bound(py);
     let _ = value.setattr("code", error.code.as_str());
@@ -33,6 +33,23 @@ fn graph_error(py: Python<'_>, error: &KernelGraphError) -> PyErr {
 
 fn lock_error() -> PyErr {
     PyRuntimeError::new_err("graph state lock poisoned")
+}
+
+pub(crate) fn operation_from_py(
+    py: Python<'_>,
+    operation: &Bound<'_, PyAny>,
+) -> PyResult<Operation> {
+    let json = neutral_json_from_py(py, operation)?;
+    serde_json::from_str(&json)
+        .map_err(|error| PyValueError::new_err(format!("invalid operation: {error}")))
+}
+
+fn delta_error(py: Python<'_>, error: &lutaml_rs::edit::DeltaError) -> PyErr {
+    let err = crate::LutamlError::new_err(error.to_string());
+    let value = err.value_bound(py);
+    let _ = value.setattr("clause", error.clause.as_str());
+    let _ = value.setattr("detail", error.message.as_str());
+    err
 }
 
 struct GraphState {
@@ -165,27 +182,33 @@ fn neutral_to_py(py: Python<'_>, value: &Neutral) -> PyResult<Py<PyAny>> {
     }
 }
 
-fn serde_to_py<T: serde::Serialize>(py: Python<'_>, value: &T) -> PyResult<Py<PyAny>> {
+pub(crate) fn serde_to_py<T: serde::Serialize + ?Sized>(
+    py: Python<'_>,
+    value: &T,
+) -> PyResult<Py<PyAny>> {
     let json = serde_json::to_value(value).map_err(|error| {
         PyValueError::new_err(format!("failed to serialize graph value: {error}"))
     })?;
     neutral_to_py(py, &Neutral::from(json))
 }
 
-fn json_text_to_py(py: Python<'_>, json_text: &str) -> PyResult<Py<PyAny>> {
+pub(crate) fn json_text_to_py(py: Python<'_>, json_text: &str) -> PyResult<Py<PyAny>> {
     let json: serde_json::Value = serde_json::from_str(json_text)
         .map_err(|error| PyValueError::new_err(format!("invalid JSON: {error}")))?;
     neutral_to_py(py, &Neutral::from(json))
 }
 
-fn neutral_json_from_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<String> {
+pub(crate) fn neutral_json_from_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(text) = obj.downcast::<PyString>() {
         return Ok(text.to_cow()?.into_owned());
     }
     Ok(py_to_neutral(py, obj)?.to_json_string())
 }
 
-fn selector_from_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<AttributeSelector> {
+pub(crate) fn selector_from_py(
+    py: Python<'_>,
+    obj: &Bound<'_, PyAny>,
+) -> PyResult<AttributeSelector> {
     if let Ok(text) = obj.downcast::<PyString>() {
         return Ok(AttributeSelector::id(text.to_cow()?.into_owned()));
     }
@@ -218,7 +241,7 @@ fn residue_token_from_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Res
         .map_err(|error| PyValueError::new_err(format!("invalid residue token: {error}")))
 }
 
-fn node_id_from_py(obj: &Bound<'_, PyAny>) -> PyResult<NodeId> {
+pub(crate) fn node_id_from_py(obj: &Bound<'_, PyAny>) -> PyResult<NodeId> {
     if let Ok(view) = obj.downcast::<PyNodeView>() {
         return Ok(view.borrow().handle);
     }
@@ -244,7 +267,7 @@ fn tagged_input_from_py(py: Python<'_>, dict: &Bound<'_, PyDict>) -> PyResult<Op
     Ok(Some(input))
 }
 
-fn py_to_input_element(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<InputValue> {
+pub(crate) fn py_to_input_element(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<InputValue> {
     if let Ok(view) = obj.downcast::<PyNodeView>() {
         return Ok(InputValue::Node(view.borrow().handle));
     }
@@ -260,7 +283,11 @@ fn py_to_input_element(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Input
     })
 }
 
-fn py_to_input(py: Python<'_>, obj: &Bound<'_, PyAny>, collection: bool) -> PyResult<InputValue> {
+pub(crate) fn py_to_input(
+    py: Python<'_>,
+    obj: &Bound<'_, PyAny>,
+    collection: bool,
+) -> PyResult<InputValue> {
     if let Ok(view) = obj.downcast::<PyNodeView>() {
         return Ok(InputValue::Node(view.borrow().handle));
     }
@@ -339,7 +366,7 @@ fn graph_value_to_py(
     }
 }
 
-fn slot_to_py(py: Python<'_>, slot: &Slot) -> PyResult<Py<PyAny>> {
+pub(crate) fn slot_to_py(py: Python<'_>, slot: &Slot) -> PyResult<Py<PyAny>> {
     serde_to_py(py, slot)
 }
 
@@ -380,7 +407,7 @@ fn get_result_to_py(
     }
 }
 
-fn path_collection(graph: &InstanceGraph, path: &str) -> Result<bool, KernelGraphError> {
+pub(crate) fn path_collection(graph: &InstanceGraph, path: &str) -> Result<bool, KernelGraphError> {
     let parsed = GraphPath::parse(path)?;
     let lens = graph.compile_path(&parsed)?;
     if let Some((node, key, _)) = lens.owner() {
@@ -734,6 +761,11 @@ impl PyGraph {
         json_text_to_py(py, &json)
     }
 
+    fn snapshot(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let text = self.snapshot_json(py)?;
+        json_text_to_py(py, &text)
+    }
+
     fn snapshot_json(&self, py: Python<'_>) -> PyResult<String> {
         self.state.with_graph(py, |graph| graph.to_json())
     }
@@ -798,9 +830,7 @@ impl PyGraph {
     }
 
     fn apply(&self, py: Python<'_>, operation: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let json = neutral_json_from_py(py, operation)?;
-        let operation: Operation = serde_json::from_str(&json)
-            .map_err(|error| PyValueError::new_err(format!("invalid operation: {error}")))?;
+        let operation = operation_from_py(py, operation)?;
         let result = self.state.apply(py, operation)?;
         serde_to_py(py, &result)
     }
@@ -1335,6 +1365,19 @@ impl PyGraph {
         let mut graph = self.state.lock()?;
         graph.clear_dirty();
         Ok(())
+    }
+
+    fn delta_put_json(&self, py: Python<'_>, previous: &Bound<'_, PyAny>) -> PyResult<String> {
+        let previous_json = neutral_json_from_py(py, previous)?;
+        let graph = self.state.lock()?;
+        graph
+            .delta_put_json(&previous_json)
+            .map_err(|error| delta_error(py, &error))
+    }
+
+    fn delta_put(&self, py: Python<'_>, previous: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let text = self.delta_put_json(py, previous)?;
+        json_text_to_py(py, &text)
     }
 }
 
