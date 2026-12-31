@@ -12,9 +12,22 @@ authors = [{ name = "Ribose" }]
 readme = "README.md"
 classifiers = [
     "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: Implementation :: CPython",
     "License :: OSI Approved :: BSD License",
+    "Typing :: Typed",
 ]
+keywords = ["lutaml", "lml", "xml", "json", "yaml", "toml", "modeling"]
+
+[project.optional-dependencies]
+test = ["pytest", "pyyaml"]
+dev = ["maturin>=1.7,<2.0", "pytest", "pyyaml"]
 
 [project.urls]
 Homepage = "https://github.com/lutaml/lutaml-py"
